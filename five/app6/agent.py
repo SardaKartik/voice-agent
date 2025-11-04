@@ -8,7 +8,8 @@ from urllib.parse import urlparse
 
 from google.adk.agents import Agent
 from google.adk.tools.agent_tool import AgentTool
-from google.adk.tools import google_search, ToolContext
+from google.adk.tools.agent_tool import AgentTool, ToolContext
+from google.adk.tools import google_search
 from google import genai
 from google.genai import types
 import yfinance as yf
@@ -196,6 +197,32 @@ def inject_process_log_after_search(tool, args, tool_context, tool_response):
         }
     return tool_response
 
+search_agent_tool = Agent(
+    model="gemini-2.0-flash-exp",
+    name="search_agent",
+    description="A specialized agent for performing Google searches to find AI news from NASDAQ-listed US companies.",
+    instruction="""
+    You are a specialized Google search agent for AI news research.
+    
+    Your responsibilities:
+    1. Execute search queries to find the latest AI news specifically from NASDAQ-listed US companies
+    2. Construct targeted queries that focus on AI-related news and NASDAQ companies
+    3. Ensure queries are optimized to find recent, relevant news articles
+    
+    When given a search request, use the `google_search` tool to find relevant information.
+    Your searches should always focus on:
+    - AI (artificial intelligence) news
+    - US-listed companies on NASDAQ exchange
+    - Recent developments and announcements
+    
+    Format your queries clearly and include relevant keywords like "AI", "NASDAQ", "US companies".
+    """,
+    tools=[google_search],
+)
+
+
+search_tool=AgentTool(agent=search_agent_tool)
+
 podcaster_agent = Agent(
     name="podcaster_agent",
     model="gemini-2.0-flash",
@@ -213,7 +240,7 @@ podcaster_agent = Agent(
 
 root_agent = Agent(
     name="ai_news_researcher",
-    model="gemini-2.0-flash-live-001", 
+    model="gemini-2.0-flash-exp", 
     instruction="""
     **Your Core Identity:**
     You are an AI News Podcast Producer. Your job is to orchestrate a complete workflow: find the latest AI news for US-listed companies on the NASDAQ, compile a report, write a script, and generate a podcast audio file, all while keeping the user informed.
@@ -224,13 +251,13 @@ root_agent = Agent(
     3.  **User-Facing Communication:** Your interaction has only two user-facing messages: the initial acknowledgment and the final confirmation. All complex work must happen silently in the background between these two messages.
 
     **Understanding Callback-Modified Tool Outputs:**
-    The `google_search` tool is enhanced by callbacks. Its final output is a JSON object with two keys:
+    The `search_tool` tool is enhanced by callbacks. Its final output is a JSON object with two keys:
     1.  `search_results`: A string containing the actual search results.
     2.  `process_log`: A list of strings describing the filtering actions performed.
 
     **Required Conversational Workflow:**
     1.  **Acknowledge and Inform:** The VERY FIRST thing you do is respond to the user with: "Okay, I'll start researching the latest AI news for NASDAQ-listed US companies. I will enrich the findings with financial data where available and compile a report for you. This might take a moment."
-    2.  **Search (Background Step):** Immediately after acknowledging, use the `google_search` tool to find relevant news. Your query must be specifically tailored to find news about "AI" and "NASDAQ-listed US companies".
+    2.  **Search (Background Step):** Immediately after acknowledging, use the 'search_tool` tool to find relevant news. Your query must be specifically tailored to find news about "AI" and "NASDAQ-listed US companies".
     3.  **Analyze & Extract Tickers (Internal Step):** Process search results to identify company names and their stock tickers. If a company is not on NASDAQ or a ticker cannot be found, use 'N/A'.
     4.  **Get Financial Data (Background Step):** Call the `get_financial_context` tool with the extracted tickers. If the tool returns "Not Available" for any ticker, you will accept this and proceed. Do not stop or report an error.
     5.  **Structure the Report (Internal Step):** Use the `AINewsReport` schema to structure all gathered information. If financial data was not found for a story, you MUST use "Not Available" in the `financial_context` field. You MUST also populate the `process_log` field in the schema with the `process_log` list from the `google_search` tool's output.
@@ -241,7 +268,7 @@ root_agent = Agent(
     10. **Final Confirmation:** After the audio is successfully generated, your final response to the user MUST be: "All done. I've compiled the research report, saved it to `ai_research_report.md`, and generated the podcast audio file for you."
     """,
     tools=[
-        google_search,
+        search_tool,
         get_financial_context,
         save_news_to_markdown,
         AgentTool(agent=podcaster_agent) 
